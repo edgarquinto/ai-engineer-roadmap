@@ -1,9 +1,12 @@
 import os
 from pathlib import Path
 
+import pandas as pd
 from anthropic import Anthropic
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
+
+from sim_results import load_stress_results, summarize_flagged_runs
 
 
 def save_model_json(model_instance: BaseModel, output_path: str | Path) -> Path:
@@ -38,6 +41,20 @@ class PostRunReview(BaseModel):
     next_steps: list[str] = Field(
         description="Recommended follow-up actions after reviewing the completed run"
     )
+
+
+def review_stress_results_df(
+    df: pd.DataFrame,
+    min_safety_factor: float = 1.5,
+    extra_notes: str = "",
+) -> PostRunReview:
+    """Summarize flagged stress runs with pandas and pass them to review_post_run."""
+    flagged_summary = summarize_flagged_runs(df, min_safety_factor=min_safety_factor)
+    sections = [flagged_summary]
+    if extra_notes.strip():
+        sections.append(f"Solver / engineer notes:\n{extra_notes.strip()}")
+    report = "\n\n".join(sections)
+    return review_post_run(report)
 
 
 def _get_client() -> Anthropic:
@@ -121,3 +138,25 @@ if __name__ == "__main__":
     post_run_file = save_model_json(review, "outputs/sim_010_post_run_review.json")
     print(f"\nSaved post-run review to {post_run_file}")
     print(review.model_dump_json(indent=2))
+
+    from sim_results import load_stress_results
+
+    # Example: create or point to a CSV of stress results
+    sample_csv = Path("outputs/sample_stress_results.csv")
+    sample_csv.parent.mkdir(parents=True, exist_ok=True)
+    sample_csv.write_text(
+        "run_id,mesh_size_mm,max_stress_mpa,yield_strength_mpa\n"
+        "SIM-010,2.5,225.0,250.0\n"
+        "SIM-011,1.0,125.0,250.0\n",
+        encoding="utf-8",
+    )
+
+    stress_df = load_stress_results(sample_csv)
+    post_review = review_stress_results_df(
+        stress_df,
+        min_safety_factor=1.5,
+        extra_notes="2 contact bisection steps logged on SIM-010 near inner fillet.",
+    )
+    review_path = save_model_json(post_review, "outputs/stress_batch_review.json")
+    print(f"\nSaved batch post-run review to {review_path}")
+    print(post_review.model_dump_json(indent=2))
