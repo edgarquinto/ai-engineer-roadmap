@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
 from sim_results import load_stress_results, summarize_flagged_runs
+from sim_screening import screen_candidate_runs
 
 
 def save_model_json(model_instance: BaseModel, output_path: str | Path) -> Path:
@@ -41,6 +42,25 @@ class PostRunReview(BaseModel):
     next_steps: list[str] = Field(
         description="Recommended follow-up actions after reviewing the completed run"
     )
+
+
+def screen_candidate_runs_df(
+    df: pd.DataFrame,
+    coarse_mesh_threshold_mm: float = 3.0,
+    high_load_threshold_kn: float = 50.0,
+    extra_notes: str = "",
+) -> PreRunDecision:
+    """Screen candidate runs with pandas and pass the summary to evaluate_pre_run."""
+    screening_summary = screen_candidate_runs(
+        df,
+        coarse_mesh_threshold_mm=coarse_mesh_threshold_mm,
+        high_load_threshold_kn=high_load_threshold_kn,
+    )
+    sections = [screening_summary]
+    if extra_notes.strip():
+        sections.append(f"Setup / engineer notes:\n{extra_notes.strip()}")
+    setup_description = "\n\n".join(sections)
+    return evaluate_pre_run(setup_description)
 
 
 def review_stress_results_df(
